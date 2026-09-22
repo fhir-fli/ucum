@@ -522,14 +522,10 @@ class UcumDecimal {
       }
     }
 
-    final result = UcumDecimal();
-    try {
-      result.setValueUcumDecimal(s3);
-    } catch (e) {
-      // won't happen
-    }
-
-    result
+    // s3 was built above from two valid decimals, so this cannot throw; if
+    // it ever does, that is a defect to see, not to swallow.
+    final result = UcumDecimal()
+      ..setValueUcumDecimal(s3)
       ..negative = neg
       ..scientific = scientific || other.scientific;
     if (decimal < other.decimal) {

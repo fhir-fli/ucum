@@ -16,12 +16,11 @@ void main() {
 
     test('Analyze', () {
       for (final cu in units) {
-        try {
-          ucumService.analyse(cu.unit);
-          expect(true, true);
-        } catch (e) {
-          expect(true, false);
-        }
+        expect(
+          () => ucumService.analyse(cu.unit),
+          returnsNormally,
+          reason: cu.unit,
+        );
       }
     });
 
@@ -52,36 +51,43 @@ void main() {
         if ('dB' == cu.unit) {
           continue;
         }
-        try {
-          final can = ucumService.getCanonicalUnits(cu.unit);
-          if ('' != can) {
-            ucumService.convert(ONE, cu.unit, can);
-          }
-        } catch (x) {
-          expect(true, false, reason: '${cu.unit}: $x');
-        }
+        expect(
+          () {
+            final can = ucumService.getCanonicalUnits(cu.unit);
+            if ('' != can) {
+              ucumService.convert(ONE, cu.unit, can);
+            }
+          },
+          returnsNormally,
+          reason: cu.unit,
+        );
       }
     });
 
     test('Convert2', () {
+      // Until 2026-09-22 a failed conversion was printed, not asserted, so
+      // this test could not fail. Every pair in a list of like units must
+      // convert; the failures are collected and reported together.
       void convertAll(List<CommonUnit> list) {
         final K = UcumDecimal.fromString('2.3', 15);
+        final failures = <String>[];
         for (final a in list) {
           for (final b in list) {
+            // BUG?
+            if ('[pH]' == a.unit) {
+              continue;
+            }
+            if ('Cel' == a.unit || '[degF]' == a.unit) {
+              continue;
+            }
             try {
-              // BUG?
-              if ('[pH]' == a.unit) {
-                continue;
-              }
-              if ('Cel' == a.unit || '[degF]' == a.unit) {
-                continue;
-              }
               ucumService.convert(K, a.unit, b.unit);
-            } catch (x) {
-              print('${a.unit}->${b.unit} : $x');
+            } on Exception catch (x) {
+              failures.add('${a.unit}->${b.unit} : $x');
             }
           }
         }
+        expect(failures, isEmpty, reason: failures.join('\n'));
       }
 
       final map = <String, List<CommonUnit>>{};

@@ -110,12 +110,10 @@ class UcumService {
     try {
       ExpressionParser(model).parse(unit);
       return null;
-    } catch (e) {
-      if (e is UcumException) {
-        return e.message;
-      } else {
-        return e.toString();
-      }
+    } on Exception catch (e) {
+      // As UcumService.validate in the Java reference: any parse failure is
+      // the unit's problem and comes back as the message.
+      return e is UcumException ? e.message : e.toString();
     }
   }
 
@@ -154,7 +152,7 @@ class UcumService {
       }
       return 'unit $unit has the base units $cu, and are not from the '
           'property $property as required.';
-    } catch (e) {
+    } on Exception catch (e) {
       return e.toString();
     }
   }
@@ -184,7 +182,7 @@ class UcumService {
         return 'unit $unit has the base units $cu, not $canonical as required.';
       }
       return '';
-    } catch (e) {
+    } on Exception catch (e) {
       return e.toString();
     }
   }

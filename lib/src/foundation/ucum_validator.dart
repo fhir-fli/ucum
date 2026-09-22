@@ -92,7 +92,7 @@ class UcumValidator {
         result.add('Round trip failed: $code -> $c');
       }
       Converter(model, handlers).convert(term);
-    } catch (e) {
+    } on Exception catch (e) {
       result.add('$code: $e');
     }
 
@@ -128,7 +128,7 @@ class UcumValidator {
             );
           }
         }
-      } catch (e) {
+      } on Exception catch (e) {
         result.add(e.toString());
       }
     }

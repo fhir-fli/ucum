@@ -21,7 +21,11 @@ class ValidatedQuantity extends Pair implements Comparable<ValidatedQuantity> {
     var s = string;
     final matches = valueRegex.firstMatch(s);
     if (matches?.namedGroup('value') == null) {
-      throw Exception('Quantity must have a number, but was passed $string');
+      // Bad input, not a programming error: the same class the number and
+      // date parsers raise, so a caller can name it.
+      throw FormatException(
+        'Quantity must have a number, but was passed $string',
+      );
     }
     // Cut at the match boundary — replaceAll would also delete digits that
     // happen to appear inside the unit (e.g. the '2' of 'm2' for '2 m2').

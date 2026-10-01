@@ -1,3 +1,9 @@
+## Unreleased
+
+- `ValidatedQuantity.fromString` throws a `FormatException` (which implements
+  `Exception`) for a string with no leading number, instead of a bare
+  `Exception`, so callers can catch exactly that.
+
 ## 0.9.0
 
 Correctness release with breaking changes. All 660+ tests pass, including

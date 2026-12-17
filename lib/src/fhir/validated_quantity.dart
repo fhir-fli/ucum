@@ -36,8 +36,15 @@ class ValidatedQuantity extends Pair implements Comparable<ValidatedQuantity> {
     if (s.endsWith("'")) {
       s = s.substring(0, s.length - 1);
     }
+    // CQL's ToQuantity format allows a leading '+' ("(+|-)?#0(.0#)?",
+    // CQL 1.5 reference, ToQuantity); UcumDecimal, like Ucum-java's
+    // Decimal, does not.
+    var value = matches.namedGroup('value')!;
+    if (value.startsWith('+')) {
+      value = value.substring(1);
+    }
     return ValidatedQuantity(
-      value: UcumDecimal.fromString(matches.namedGroup('value')),
+      value: UcumDecimal.fromString(value),
       unit: s.isEmpty ? '1' : s,
     );
   }

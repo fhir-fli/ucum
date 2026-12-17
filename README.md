@@ -93,7 +93,7 @@ or prefixed offset units (`Cel/s`, `mCel`) throw rather than mis-convert.
 
 Ucum-java 1.0.12 rounds the kelvin value to the input's significant figures
 (`98.6 [degF]` becomes 36.85 Cel). This package keeps the digits, so it
-gives 37.
+gives 37.000000000000000000000 (carried at 24 digits).
 
 ## Regenerating the unit data
 

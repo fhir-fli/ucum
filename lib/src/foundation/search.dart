@@ -96,6 +96,10 @@ class Search {
 class _RegexDeadline {
   _RegexDeadline(this.source, this.timeout) {
     try {
+      // Compiled alone first: a pattern that is only valid inside the
+      // wrapper ('a)|(b' closes the wrapper's group) would otherwise escape
+      // the whole-name match. Java compiles the pattern alone too.
+      RegExp(source);
       _pattern = RegExp('^(?:$source)\$');
     } on FormatException catch (e) {
       throw ArgumentError(

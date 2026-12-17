@@ -173,6 +173,86 @@ void main() {
     });
   });
 
+  group('a unit that starts with a solidus, inside a product or quotient', () {
+    // UCUM §7 ■3: a leading '/' is a unary inverse, allowed only at the
+    // start of the whole expression. Found by the CQL suite's
+    // Quantity_mul_q_q_diff: 2 'm' * 10 '/d'.
+    test('multiply', () {
+      final p = ucumService.multiply(
+        Pair(value: UcumDecimal.fromInt(2), unit: 'm'),
+        Pair(value: UcumDecimal.fromInt(10), unit: '/d'),
+      );
+      expect(p.unit, 'm.s-1');
+      expect(
+        p.value.roundedTo(8).asUcumDecimal(),
+        '0.00023148148',
+      );
+    });
+
+    test('divide', () {
+      final p = ucumService.divideBy(
+        Pair(value: UcumDecimal.fromInt(2), unit: 'm'),
+        Pair(value: UcumDecimal.fromInt(10), unit: '/d'),
+      );
+      expect(p.unit, 'm.s');
+      // Ucum-java 1.0.12 gives this for 2 'm' / 10 '1/d' (the inverse of
+      // a day is rounded to 31 digits on the way).
+      expect(p.value.asUcumDecimal(), '17280.000000000000000000000000006');
+    });
+
+    test('the joined unit is still refused when written by hand', () {
+      expect(ucumService.validate('m./d'), isNotNull);
+      expect(ucumService.validate('/d'), isNull);
+    });
+  });
+
+  test('ValidatedQuantity reads a leading + (CQL ToQuantity format)', () {
+    final q = ValidatedQuantity.fromString("+10 'A'");
+    expect(q.value.asUcumDecimal(), '10');
+    expect(q.unit, 'A');
+    expect(
+      () => UcumDecimal.fromString('+10'),
+      throwsA(isA<UcumException>()),
+    );
+  });
+
+  group('review findings', () {
+    UcumDecimal d(String s) => UcumDecimal.fromString(s);
+
+    test('a pattern cannot escape the whole-name match', () {
+      for (final pattern in ['a)|(b', 'm)|(.*']) {
+        expect(
+          () => ucumService.search(null, pattern, true),
+          throwsArgumentError,
+        );
+      }
+    });
+
+    test('leading zeros from addition are not counted as digits', () {
+      expect(d('0e50').add(d('1.5')).multiply(d('2')).asUcumDecimal(), '3');
+      expect(
+        d('0e45').add(d('123.456')).multiply(d('2')).asUcumDecimal(),
+        '246.912',
+      );
+      expect(d('999').subtract(d('-0e23')).asUcumDecimal(), '999');
+      expect(d('0e3').add(d('0')).asUcumDecimal(), '0');
+      expect(d('0.0').add(d('0.00')).asUcumDecimal(), '0.00');
+    });
+
+    test('divide by zero names the number', () {
+      expect(
+        () => d('7.0').divide(d('0')),
+        throwsA(
+          isA<UcumException>().having(
+            (e) => e.message,
+            'message',
+            contains('Attempt to divide 7.0 by zero'),
+          ),
+        ),
+      );
+    });
+  });
+
   group('addition and subtraction of small numbers', () {
     // Not from Ucum-java: subtraction threw "Unhandled" when the decimal
     // point sat left of the first digit (0.05 - 0.0025), and Ucum-java

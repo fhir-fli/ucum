@@ -545,8 +545,20 @@ class UcumDecimal {
     }
 
     // Calculate where the decimal should be placed
-    final resultDecimal =
+    var resultDecimal =
         resultDigits.length - (thisScale > otherScale ? thisScale : otherScale);
+
+    // Leading zeros (from an operand such as 0e50) are not significant:
+    // left in, the rounding in multiply counted them as digits and
+    // (0e50 + 1.5) * 2 gave 0. A zero sum keeps the zeros after its
+    // decimal point, which are its precision (0.0 + 0.00 = 0.00).
+    final nonZero = resultDigits.contains(RegExp('[1-9]'));
+    while (resultDigits.length > 1 &&
+        resultDigits.startsWith('0') &&
+        (nonZero || resultDecimal > 1)) {
+      resultDigits = resultDigits.substring(1);
+      resultDecimal--;
+    }
 
     // Final construction of result UcumDecimal
     final result = UcumDecimal()
@@ -810,7 +822,7 @@ class UcumDecimal {
     if (isZero()) {
       return UcumDecimal.zero();
     } else if (other.isZero()) {
-      throw UcumException('Attempt to divide $toString() by zero');
+      throw UcumException('Attempt to divide ${toString()} by zero');
     } else {
       final s = '0${other.digits}';
       // Max loops we'll do.

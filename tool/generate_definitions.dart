@@ -2,11 +2,12 @@
 // from tool/ucum-essence.xml (the official UCUM essence file from
 // https://unitsofmeasure.org, also bundled with FHIR/Ucum-java).
 //
-// Run from the package root (the three steps give the committed files
+// Run from the package root (the two steps give the committed files
 // exactly):
 //   dart run tool/generate_definitions.dart
-//   dart fix --apply lib/src/resources
 //   dart format lib/src/resources
+// The output is excluded from analysis (analysis_options.yaml), so it is
+// never hand-groomed; `dart fix` does nothing there.
 //
 // Parsing mirrors Ucum-java's XmlDefinitionsParser:
 // - prefix values are read at precision 24;

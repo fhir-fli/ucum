@@ -233,6 +233,17 @@ class UcumService {
   /// it is not a valid unit (Ucum-java 1.0.11).
   static String _unity(String unit) => Utilities.noString(unit) ? '1' : unit;
 
+  /// A unit ready to be joined into a larger term: [_unity], and a leading
+  /// solidus written as `1/`. UCUM §7 ■3 makes a leading `/` a unary
+  /// inverse, and its grammar allows it only at the start of the whole
+  /// expression (`<main-term> ::= "/" <term> | <term>`), so `m./d` and
+  /// `m/(/d)` are not valid; `m.1/d` and `m/(1/d)` are. Not in Ucum-java
+  /// 1.0.12, whose multiply and divideBy fail on a unit such as `/d`.
+  static String _operand(String unit) {
+    final u = _unity(unit);
+    return u.startsWith('/') ? '1$u' : u;
+  }
+
   /// Returns every non-special defined unit whose canonical form equals the
   /// canonical base-unit [code] — i.e. all the named units measuring that
   /// same physical quantity.
@@ -358,7 +369,8 @@ class UcumService {
   /// the canonicalized result [Pair].
   Pair divideBy(Pair dividend, Pair divisor) {
     String wrap(String u) => u.contains('/') || u.contains('*') ? '($u)' : u;
-    final unit = '${wrap(_unity(dividend.unit))}/${wrap(_unity(divisor.unit))}';
+    final unit =
+        '${wrap(_operand(dividend.unit))}/${wrap(_operand(divisor.unit))}';
     final res = Pair(value: dividend.value.divide(divisor.value), unit: unit);
     return getCanonicalForm(res);
   }
@@ -416,7 +428,7 @@ class UcumService {
   Pair multiply(Pair o1, Pair o2) {
     try {
       final resultValue = o1.value.multiply(o2.value);
-      final resultCode = '${_unity(o1.unit)}.${_unity(o2.unit)}';
+      final resultCode = '${_operand(o1.unit)}.${_operand(o2.unit)}';
       final result = Pair(value: resultValue, unit: resultCode);
       return getCanonicalForm(result);
     } catch (e) {

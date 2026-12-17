@@ -19,6 +19,7 @@ class Registry {
     // Initialize and register handlers
     _register(CelsiusHandler());
     _register(FahrenheitHandler());
+    _register(ReaumurHandler());
     _register(HoldingHandler("[p'diop]", 'deg'));
     _register(HoldingHandler('%[slope]', 'deg'));
     _register(HoldingHandler('[hp_X]', '1'));

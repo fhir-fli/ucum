@@ -1,10 +1,12 @@
-// Regenerates lib/resources/{prefixes,base_units,defined_units,essence_metadata}.dart
+// Regenerates lib/src/resources/{prefixes,base_units,defined_units,essence_metadata}.dart
 // from tool/ucum-essence.xml (the official UCUM essence file from
 // https://unitsofmeasure.org, also bundled with FHIR/Ucum-java).
 //
-// Run from the package root:
+// Run from the package root (the three steps give the committed files
+// exactly):
 //   dart run tool/generate_definitions.dart
-//   dart format lib/resources
+//   dart fix --apply lib/src/resources
+//   dart format lib/src/resources
 //
 // Parsing mirrors Ucum-java's XmlDefinitionsParser:
 // - prefix values are read at precision 24;
@@ -38,7 +40,7 @@ Future<void> main() async {
 const String _header = '''
 // GENERATED FILE - DO NOT EDIT BY HAND.
 // Generated from tool/ucum-essence.xml by tool/generate_definitions.dart.
-import '../ucum.dart';
+import 'package:ucum/src/internal.dart';
 
 ''';
 
@@ -89,7 +91,7 @@ Future<void> _writeMetadata(
   String revision,
   String revisionDate,
 ) async {
-  final fh = File('lib/resources/essence_metadata.dart').openWrite()
+  final fh = File('lib/src/resources/essence_metadata.dart').openWrite()
     ..write('// GENERATED FILE - DO NOT EDIT BY HAND.\n'
         '// Generated from tool/ucum-essence.xml by '
         'tool/generate_definitions.dart.\n\n'
@@ -101,11 +103,11 @@ Future<void> _writeMetadata(
         '/// Revision date of the essence file (yyyy-MM-dd).\n'
         'const String ucumEssenceRevisionDate = ${_dart(revisionDate)};\n');
   await fh.close();
-  stdout.writeln('wrote lib/resources/essence_metadata.dart');
+  stdout.writeln('wrote lib/src/resources/essence_metadata.dart');
 }
 
 Future<void> _writePrefixes(XmlElement root) async {
-  final out = File('lib/resources/prefixes.dart');
+  final out = File('lib/src/resources/prefixes.dart');
   final fh = out.openWrite()
     ..write(_header)
     ..write('/// All UCUM prefixes defined by the ucum-essence data.\n'
@@ -122,17 +124,18 @@ Future<void> _writePrefixes(XmlElement root) async {
         '      value: '
         '${_decimal(value.getAttribute('value')!, alwaysPrecision24: true)},\n'
         '      name: ${_dart(_names(e).first)},\n'
-        '      printSymbol: ${_dart(_childText(e, 'printSymbol') ?? '')}),\n');
+        '      printSymbol: ${_dart(_childText(e, 'printSymbol') ?? '')},\n'
+        '  ),\n');
     await fh.flush();
     n++;
   }
   fh.write('];\n');
   await fh.close();
-  stdout.writeln('wrote lib/resources/prefixes.dart ($n prefixes)');
+  stdout.writeln('wrote lib/src/resources/prefixes.dart ($n prefixes)');
 }
 
 Future<void> _writeBaseUnits(XmlElement root) async {
-  final out = File('lib/resources/base_units.dart');
+  final out = File('lib/src/resources/base_units.dart');
   final fh = out.openWrite()
     ..write(_header)
     ..write('/// All UCUM base units defined by the ucum-essence data.\n'
@@ -148,17 +151,18 @@ Future<void> _writeBaseUnits(XmlElement root) async {
         '      property: ${_dart(_childText(e, 'property')!)},\n'
         '      dim: ${_dart(e.getAttribute('dim')!)},\n'
         '      name: ${_dart(_names(e).first)},\n'
-        '      printSymbol: ${_dart(_childText(e, 'printSymbol') ?? '')}),\n');
+        '      printSymbol: ${_dart(_childText(e, 'printSymbol') ?? '')},\n'
+        '  ),\n');
     await fh.flush();
     n++;
   }
   fh.write('];\n');
   await fh.close();
-  stdout.writeln('wrote lib/resources/base_units.dart ($n base units)');
+  stdout.writeln('wrote lib/src/resources/base_units.dart ($n base units)');
 }
 
 Future<void> _writeDefinedUnits(XmlElement root) async {
-  final out = File('lib/resources/defined_units.dart');
+  final out = File('lib/src/resources/defined_units.dart');
   final fh = out.openWrite()
     ..write(_header)
     ..write('/// All UCUM defined (derived) units from the ucum-essence '
@@ -214,11 +218,13 @@ Future<void> _writeDefinedUnits(XmlElement root) async {
         '      isMetric: ${e.getAttribute('isMetric') == 'yes'},\n'
         '      isSpecial: $isSpecial,\n'
         '      class_: ${_dart(e.getAttribute('class') ?? '')},\n'
-        '      names: $namesLiteral$printSymbolPart),\n');
+        '      names: $namesLiteral$printSymbolPart,\n'
+        '  ),\n');
     await fh.flush();
     n++;
   }
   fh.write('];\n');
   await fh.close();
-  stdout.writeln('wrote lib/resources/defined_units.dart ($n defined units)');
+  stdout
+      .writeln('wrote lib/src/resources/defined_units.dart ($n defined units)');
 }

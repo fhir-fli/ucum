@@ -48,7 +48,24 @@ abstract class Utilities {
 
   /// Whether [string] parses as a base-10 integer.
   static bool isInteger(String string) {
-    return int.tryParse(string) != null;
+    // Java's Integer.parseInt: a 32-bit value.
+    final i = int.tryParse(string);
+    return i != null && i >= -2147483648 && i <= 2147483647;
+  }
+
+  /// Ucum-java 1.0.11 Utilities.MAX_MESSAGE_VALUE_LENGTH.
+  static const int maxMessageValueLength = 100;
+
+  /// Shortens a caller supplied value for an error message, so that a huge
+  /// input doesn't produce a huge message (Ucum-java 1.0.11).
+  static String truncate(String? s) {
+    if (s == null) {
+      return 'null';
+    }
+    if (s.length <= maxMessageValueLength) {
+      return s;
+    }
+    return '${s.substring(0, maxMessageValueLength)}... (${s.length} chars)';
   }
 
   /// Whether [string] is non-empty and parses as a hexadecimal integer.

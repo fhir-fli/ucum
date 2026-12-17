@@ -14,27 +14,10 @@ abstract class SpecialUnitHandler {
   /// Return true if the conversion offset value is not equal to 0.
   bool hasOffset();
 
-  /// Get the conversion offset value.
+  /// The conversion offset: what is added to a value in this unit before it
+  /// is multiplied by [getValue] to give it in [getUnits], so
+  /// units = (value + offset) * getValue(). For a temperature, the unit's
+  /// value at absolute zero, negated: 273.15 for Cel, 459.67 for [degF]
+  /// (Ucum-java 1.0.12).
   UcumDecimal getOffset();
-
-  /// Converts [value], expressed on this special unit's own scale, to the
-  /// equivalent value in the ratio-scale units returned by [getUnits].
-  ///
-  /// The default is the linear mapping used by ratio-scale special units.
-  /// Affine (offset) units such as `Cel` and `[degF]` MUST override both
-  /// this and [fromRatio] — a multiplicative factor cannot express them,
-  /// which is also why they cannot participate in canonical forms.
-  UcumDecimal toRatio(UcumDecimal value) => value.multiply(getValue());
-
-  /// Inverse of [toRatio]: converts [value] from the ratio-scale units
-  /// returned by [getUnits] to this special unit's own scale.
-  UcumDecimal fromRatio(UcumDecimal value) => value.divide(getValue());
-
-  /// Returns [value] carried at working precision 24, so multi-step affine
-  /// chains don't round intermediates to the input's significant figures
-  /// (Converter applies the same rule to canonical conversion factors).
-  static UcumDecimal atWorkingPrecision(UcumDecimal value) =>
-      value.precision < 24
-          ? UcumDecimal.fromString(value.asUcumDecimal(), 24)
-          : value;
 }

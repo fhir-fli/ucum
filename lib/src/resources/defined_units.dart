@@ -43,8 +43,7 @@ final List<DefinedUnit> definedUnitsList = <DefinedUnit>[
       unit: '1',
       unitUC: '1',
       value: UcumDecimal.fromString(
-        '3.141592653589793238462643383279502'
-        '8841971693993751058209749445923',
+        '3.1415926535897932384626433832795028841971693993751058209749445923',
         24,
       ),
       text: 'π',
@@ -3518,9 +3517,7 @@ final List<DefinedUnit> definedUnitsList = <DefinedUnit>[
     isMetric: false,
     isSpecial: true,
     class_: 'clinical',
-    names: <String>[
-      'homeopathic potency of quintamillesimal series (retired)',
-    ],
+    names: <String>['homeopathic potency of quintamillesimal series (retired)'],
     printSymbol: 'Q',
   ),
   DefinedUnit(
@@ -4161,8 +4158,8 @@ final List<DefinedUnit> definedUnitsList = <DefinedUnit>[
       value: UcumDecimal.fromString('1'),
       text: '1',
     ),
-    property: 'amount of an allergen calibrated through in-vivo testing '
-        'using the Stallergenes® method',
+    property:
+        'amount of an allergen calibrated through in-vivo testing using the Stallergenes® method',
     isMetric: false,
     isSpecial: false,
     class_: 'chemical',
@@ -4178,9 +4175,8 @@ final List<DefinedUnit> definedUnitsList = <DefinedUnit>[
       value: UcumDecimal.fromString('1'),
       text: '1',
     ),
-    property: 'amount of an allergen calibrated through in-vivo testing based '
-        'on the ID50EAL method of (intradermal dilution for 50mm sum of '
-        'erythema diameters',
+    property:
+        'amount of an allergen calibrated through in-vivo testing based on the ID50EAL method of (intradermal dilution for 50mm sum of erythema diameters',
     isMetric: false,
     isSpecial: false,
     class_: 'chemical',
@@ -4196,8 +4192,8 @@ final List<DefinedUnit> definedUnitsList = <DefinedUnit>[
       value: UcumDecimal.fromString('1'),
       text: '1',
     ),
-    property: 'procedure defined amount of an allergen using some reference '
-        'standard',
+    property:
+        'procedure defined amount of an allergen using some reference standard',
     isMetric: false,
     isSpecial: false,
     class_: 'chemical',

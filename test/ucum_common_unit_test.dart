@@ -44,7 +44,7 @@ void main() {
       final ONE = UcumDecimal.fromString('1', 15);
       for (final cu in units) {
         // BUG: avoid NPE
-        if ('Cel' == cu.unit || '[degF]' == cu.unit || '[pH]' == cu.unit) {
+        if ('[pH]' == cu.unit) {
           continue;
         }
         // maybe bug? avoid UnumException
@@ -75,9 +75,6 @@ void main() {
           for (final b in list) {
             // BUG?
             if ('[pH]' == a.unit) {
-              continue;
-            }
-            if ('Cel' == a.unit || '[degF]' == a.unit) {
               continue;
             }
             try {
@@ -238,7 +235,7 @@ final List<CommonUnit> units = <CommonUnit>[
   CommonUnit('{cells}', null),
   CommonUnit('{Cells}/uL', 'L-3', 'm-3'),
   CommonUnit('{cells}/uL', null),
-//         CommonUnit("Cel", "q", "K"),
+  CommonUnit('Cel', 'q', 'K'),
   CommonUnit('[CFU]/L', null),
   CommonUnit('{cfu}/mL', 'L-12', 'm-3'),
   CommonUnit('[CFU]/mL', null),
@@ -276,7 +273,7 @@ final List<CommonUnit> units = <CommonUnit>[
   CommonUnit('dB', null),
   CommonUnit('%{deficient}', null),
   CommonUnit('deg', '1', 'rad'),
-//         CommonUnit("[degF]", "q", "K"),
+  CommonUnit('[degF]', 'q', 'K'),
   CommonUnit('deg/s', null),
   CommonUnit('{delta_OD}', null),
   CommonUnit('dg', 'M', 'g'),

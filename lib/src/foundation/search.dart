@@ -2,87 +2,122 @@ import 'package:ucum/src/internal.dart';
 
 /// Free-text and regex search across the concepts held in a [UcumModel].
 class Search {
+  /// Ucum-java 1.0.11 RegexTimeout.DEFAULT_TIMEOUT: one deadline for all the
+  /// evaluations of a search.
+  static const Duration regexTimeout = Duration(milliseconds: 500);
+
   /// Searches [model] for concepts matching [text], optionally restricted to a
   /// single [kind] (null searches prefixes, base units, and defined units).
-  /// When [isRegex] is true [text] is treated as a regular expression,
-  /// otherwise as a case-insensitive substring.
+  /// When [isRegex] is true [text] is a regular expression that must match
+  /// the whole of a name, code or property; otherwise it is a
+  /// case-insensitive substring.
+  ///
+  /// Throws an [ArgumentError] when [isRegex] and [text] is not a valid
+  /// regular expression, or the search takes longer than [regexTimeout]
+  /// (Ucum-java 1.0.11). Java checks the deadline inside the regular
+  /// expression engine; Dart's RegExp can't be interrupted, so here it is
+  /// checked before each evaluation.
   List<UcumConcept> doSearch(
     UcumModel model,
     ConceptKind? kind,
     String text,
     bool isRegex,
   ) {
+    final regex = isRegex ? _RegexDeadline(text, regexTimeout) : null;
     final concepts = <UcumConcept>[];
     if (kind == null || kind == ConceptKind.prefix) {
-      searchPrefixes(concepts, model.prefixes, text, isRegex);
+      _searchPrefixes(concepts, model.prefixes, text, regex);
     }
     if (kind == null || kind == ConceptKind.baseUnit) {
-      searchUnits(concepts, model.baseUnits, text, isRegex);
+      _searchUnits(concepts, model.baseUnits, text, regex);
     }
     if (kind == null || kind == ConceptKind.unit) {
-      searchUnits(concepts, model.definedUnits, text, isRegex);
+      _searchUnits(concepts, model.definedUnits, text, regex);
     }
     return concepts;
   }
 
-  /// Appends every unit in [units] that matches [text] to [concepts].
-  void searchUnits(
+  void _searchUnits(
     List<UcumConcept> concepts,
     List<UcumUnit> units,
     String text,
-    bool isRegex,
+    _RegexDeadline? regex,
   ) {
     for (final unit in units) {
-      if (matchesUnit(unit, text, isRegex)) {
-        // Assuming here that UcumUnit extends or implements UcumConcept
+      if (_matches(unit.property, text, regex) ||
+          _matchesConcept(unit, text, regex)) {
         concepts.add(unit);
       }
     }
   }
 
-  /// Whether [unit] matches [text] on its property or on any inherited concept
-  /// field (names, codes, print symbol).
-  bool matchesUnit(UcumUnit unit, String text, bool isRegex) {
-    return matches(unit.property, text, isRegex) ||
-        matchesUcumConcept(unit, text, isRegex);
-  }
-
-  /// Appends every prefix in [prefixes] that matches [text] to [concepts].
-  void searchPrefixes(
+  void _searchPrefixes(
     List<UcumConcept> concepts,
     List<Prefix> prefixes,
     String text,
-    bool isRegex,
+    _RegexDeadline? regex,
   ) {
     for (final concept in prefixes) {
-      if (matchesUcumConcept(concept, text, isRegex)) {
+      if (_matchesConcept(concept, text, regex)) {
         concepts.add(concept);
       }
     }
   }
 
-  /// Whether [text] matches any of [concept]'s names, its case-sensitive or
-  /// case-insensitive code, or its print symbol.
-  bool matchesUcumConcept(UcumConcept concept, String text, bool isRegex) {
+  bool _matchesConcept(
+    UcumConcept concept,
+    String text,
+    _RegexDeadline? regex,
+  ) {
     for (final name in concept.names) {
-      if (matches(name, text, isRegex)) {
+      if (_matches(name, text, regex)) {
         return true;
       }
     }
-    return matches(concept.code, text, isRegex) ||
-        matches(concept.codeUC, text, isRegex) ||
-        matches(concept.printSymbol, text, isRegex);
+    return _matches(concept.code, text, regex) ||
+        _matches(concept.codeUC, text, regex) ||
+        _matches(concept.printSymbol, text, regex);
   }
 
-  /// Whether [value] matches [text]; returns false for a null [value]. Uses
-  /// regex matching when [isRegex] is true, otherwise case-insensitive
-  /// substring containment.
-  bool matches(String? value, String text, bool isRegex) {
+  bool _matches(String? value, String text, _RegexDeadline? regex) {
     if (value == null) {
       return false;
+    } else if (regex != null) {
+      return regex.matches(value);
+    } else {
+      return value.toLowerCase().contains(text.toLowerCase());
     }
-    return isRegex
-        ? RegExp(text).hasMatch(value)
-        : value.toLowerCase().contains(text.toLowerCase());
+  }
+}
+
+/// A caller's regular expression, matched against the whole of each value,
+/// with one deadline for all its evaluations (Ucum-java 1.0.11
+/// RegexTimeout).
+class _RegexDeadline {
+  _RegexDeadline(this.source, this.timeout) {
+    try {
+      _pattern = RegExp('^(?:$source)\$');
+    } on FormatException catch (e) {
+      throw ArgumentError(
+        "The regular expression '${Utilities.truncate(source)}' is not "
+        'valid: ${Utilities.truncate(e.message)}',
+      );
+    }
+    _watch.start();
+  }
+
+  final String source;
+  final Duration timeout;
+  late final RegExp _pattern;
+  final Stopwatch _watch = Stopwatch();
+
+  bool matches(String value) {
+    if (_watch.elapsed > timeout) {
+      throw ArgumentError(
+        "The regular expression '${Utilities.truncate(source)}' took too "
+        'long to evaluate (limit is ${timeout.inMilliseconds}ms)',
+      );
+    }
+    return _pattern.hasMatch(value);
   }
 }

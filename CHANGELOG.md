@@ -1,3 +1,51 @@
+## 0.10.0
+
+Port of Ucum-java 1.0.11 and 1.0.12 (both released late 2026). Breaking:
+`getCanonicalUnits('Cel')` now returns `K` instead of throwing, and regex
+`search` matches the whole name, as Ucum-java does.
+
+**Matches Ucum-java now**
+- Decimal multiply and divide are Ucum-java 1.0.11's: exact integer
+  multiply, a 40-digit limit on each (`UcumDecimal.multiplyPrecisionLimit`,
+  `dividePrecisionLimit`), and exponents limited to ±1000. On 3,900 random
+  and 900 hand-picked pairs, every product and quotient equals Java's,
+  digit for digit (before, `1 mg/mg` canonicalised to 1.00; Java gives 1.0).
+- The converter starts from Java's 31-digit 1, so `/min` canonicalises to
+  32 digits, as in Java (was 24).
+- Limits on unit strings, from 1.0.11: exponent 30, total exponent 60,
+  20 components, 10 levels of brackets, 50 terms. Error messages quote at
+  most 100 characters of the input.
+- `validate(null)` returns a message; the parser's 1.0.12 fixes (a leading
+  `/` only at the start, no sign on a number, no annotation after an
+  annotation).
+- Temperatures from 1.0.12: `Cel`, `[degF]` and the new `[degRe]` (Réaumur)
+  canonicalise to `K`; `isComparable('Cel', '[degF]')` is true.
+- Regex `search` matches the whole name, rejects an invalid pattern with
+  `ArgumentError`, and stops after 500 ms. Dart can't interrupt a single
+  regex evaluation, so one catastrophic pattern on one long name can still
+  run past that.
+- HL7's functional test file updated (31 new cases), and Ucum-java's
+  complexity-limit and decimal tests ported.
+
+**Kept different from Ucum-java, on purpose**
+- Temperatures keep their digits through kelvin. Ucum-java 1.0.12 rounds
+  the kelvin value to the input's significant figures, so it gives
+  `98.6 [degF] -> 36.85 Cel` and `37 Cel -> 98.33 [degF]`. Ours gives 37
+  and 98.6.
+- A unit's own definition is exact. Ucum-java gives `72 [in_i] -> 183 cm`
+  and `5 [ft_i] -> 1.52 m`; ours gives 182.88 and 1.524, as before.
+- Addition and subtraction are exact. Ucum-java throws on `0.001 + 0.001`
+  and gives `-0.0` for `1 - 1.0`.
+
+**Fixes**
+- Subtraction threw `Unhandled` whenever the decimal point sat left of the
+  first digit (`0.05 - 0.0025`, `0.001 - 0.001`), and so did adding numbers
+  of opposite sign. Now exact: checked against exact arithmetic on 3,900
+  pairs, which failed 1,184 times before.
+- `[degF]` to `K` no longer prints digits past its 24-digit factor.
+- `tool/generate_definitions.dart` wrote to the old `lib/resources` path;
+  its output is now reproducible (see its header).
+
 ## 0.9.1
 
 - `ValidatedQuantity.fromString` throws a `FormatException` (which implements

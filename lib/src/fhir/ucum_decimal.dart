@@ -88,6 +88,48 @@ class UcumDecimal {
   /// Position of the decimal point measured from the left of [digits]; may be
   /// negative or exceed the digit count to represent leading/trailing zeros.
   late int decimal;
+
+  /// Ucum-java 1.0.11 Decimal.DEFAULT_PRECISION_LIMIT: the default limit on
+  /// the significant digits a multiplication produces, and on the digits
+  /// beyond the operands that a division calculates.
+  static const int defaultPrecisionLimit = 40;
+
+  /// Ucum-java 1.0.11 Decimal.MAX_EXPONENT: the largest (absolute) exponent
+  /// accepted when parsing scientific notation. Without it a short string
+  /// such as 1e300000000 parses but can't be written out, compared or added
+  /// without exhausting memory.
+  static const int maxExponent = 1000;
+
+  static int _multiplyPrecisionLimit = defaultPrecisionLimit;
+  static int _dividePrecisionLimit = defaultPrecisionLimit;
+
+  /// The most significant digits a multiplication produces (application
+  /// wide). The result is rounded half up to this many digits, and so are
+  /// operands with more. Default [defaultPrecisionLimit].
+  static int get multiplyPrecisionLimit => _multiplyPrecisionLimit;
+
+  /// Sets [multiplyPrecisionLimit]; [limit] must be at least 1.
+  static set multiplyPrecisionLimit(int limit) {
+    if (limit < 1) {
+      throw ArgumentError('Multiply precision limit must be at least 1');
+    }
+    _multiplyPrecisionLimit = limit;
+  }
+
+  /// The digits beyond the length of the operands that a division calculates
+  /// before it stops (for 1/3 and the like), application wide. Operands with
+  /// more significant digits are rounded to this many first. Default
+  /// [defaultPrecisionLimit].
+  static int get dividePrecisionLimit => _dividePrecisionLimit;
+
+  /// Sets [dividePrecisionLimit]; [limit] must be at least 1.
+  static set dividePrecisionLimit(int limit) {
+    if (limit < 1) {
+      throw ArgumentError('Divide precision limit must be at least 1');
+    }
+    _dividePrecisionLimit = limit;
+  }
+
   static const int _int32MinValue = -2147483647;
   static const int _int32MaxValue = 2147483647;
 
@@ -103,22 +145,37 @@ class UcumDecimal {
   void setValueUcumDecimal(String value) {
     var v = value;
     scientific = false;
+    var dec = -1;
     negative = v.startsWith('-');
     if (negative) {
       v = v.substring(1);
     }
 
-    while (v.startsWith('0') && v.length > 1) {
-      v = v.substring(1);
+    var start = 0;
+    while (start < v.length - 1 && v[start] == '0') {
+      start++;
+    }
+    v = v.substring(start);
+    if (v.isEmpty) {
+      throw UcumException("'${negative ? '-' : ''}' is not a valid decimal");
     }
 
-    final dec = v.indexOf('.');
+    for (var i = 0; i < v.length; i++) {
+      if (v[i] == '.' && dec == -1) {
+        dec = i;
+      } else if (!_isAsciiDigit(v.codeUnitAt(i))) {
+        throw UcumException(
+          "'${Utilities.truncate(v)}' is not a valid decimal",
+        );
+      }
+    }
+
     if (dec == -1) {
       precision = v.length;
       decimal = v.length;
       digits = v;
     } else if (dec == v.length - 1) {
-      throw UcumException("'$v' is not a valid decimal");
+      throw UcumException("'${Utilities.truncate(v)}' is not a valid decimal");
     } else {
       decimal = dec;
       if (allZeros(v, 1)) {
@@ -129,13 +186,18 @@ class UcumDecimal {
       digits = delete(v, decimal, 1);
       if (allZeros(digits)) {
         precision = precision + 1;
-      }
-      while (digits.startsWith('0')) {
-        digits = digits.substring(1);
-        decimal--;
+      } else {
+        var z = 0;
+        while (digits[z] == '0') {
+          z++;
+        }
+        digits = digits.substring(z);
+        decimal = decimal - z;
       }
     }
   }
+
+  static bool _isAsciiDigit(int ch) => ch >= 0x30 && ch <= 0x39;
 
   /// Returns whether every character of [s] from index [start] onward is `'0'`
   /// (a `null` string is treated as not all-zero).
@@ -170,10 +232,11 @@ class UcumDecimal {
     if (i > -1) {
       v = delete(v, i, 1);
     }
-    while (v.isNotEmpty && v[0] == '0') {
-      v = v.substring(1);
+    var z = 0;
+    while (z < v.length && v[z] == '0') {
+      z++;
     }
-    return v.length;
+    return v.length - z;
   }
 
   /// Returns [value] with [length] characters removed starting at [offset].
@@ -191,21 +254,37 @@ class UcumDecimal {
     final s = value.substring(0, i);
     final e = value.substring(i + 1);
 
-    if (Utilities.noString(s) ||
-        s == '-' ||
-        !Utilities.isDecimal(s) ||
-        Utilities.noString(e) ||
-        e == '-' ||
-        !Utilities.isInteger(e)) {
-      throw UcumException("'$value' is not a valid decimal");
+    if (Utilities.noString(s) || s == '-' || !Utilities.isDecimal(s)) {
+      throw UcumException(
+        "'${Utilities.truncate(value)}' is not a valid decimal (numeric)",
+      );
+    }
+    if (Utilities.noString(e) || e == '-' || !Utilities.isInteger(e)) {
+      throw UcumException(
+        "'${Utilities.truncate(value)}' is not a valid decimal (exponent)",
+      );
     }
 
     setValueUcumDecimal(s);
     scientific = true;
 
-    // Adjust for exponent
-    final exp = int.parse(e);
-    decimal = decimal + exp;
+    // Now adjust for exponent.
+    for (var j = e.startsWith('-') ? 1 : 0; j < e.length; j++) {
+      if (!_isAsciiDigit(e.codeUnitAt(j))) {
+        throw UcumException(
+          "'${Utilities.truncate(value)}' is not a valid decimal",
+        );
+      }
+    }
+    final d = decimal + int.parse(e);
+    // d - 1 is the exponent when written as d.ddd x 10^e
+    if (d - 1 > maxExponent || d - 1 < -maxExponent) {
+      throw UcumException(
+        "'${Utilities.truncate(value)}' is not a valid decimal (exponent is "
+        'too large: limit is $maxExponent)',
+      );
+    }
+    decimal = d;
   }
 
   /// Returns [char] repeated [count] times (used to build runs of `'0'`).
@@ -221,7 +300,12 @@ class UcumDecimal {
   String toString() => asUcumDecimal();
 
   /// Returns an independent copy of this value.
-  UcumDecimal copy() => UcumDecimal.fromString(asUcumDecimal());
+  UcumDecimal copy() => UcumDecimal()
+    ..precision = precision
+    ..scientific = scientific
+    ..negative = negative
+    ..digits = digits
+    ..decimal = decimal;
 
   /// Whether this value equals zero (all digits are `'0'`).
   bool isZero() => allZeros(digits);
@@ -296,7 +380,9 @@ class UcumDecimal {
 
   /// Whether this value has no fractional part.
   bool isWholeNumber() {
-    return !asUcumDecimal().contains('.');
+    // Equivalent to !asUcumDecimal().contains('.'), without building the
+    // string (Ucum-java 1.0.11).
+    return decimal >= digits.length;
   }
 
   /// Renders this value as a plain decimal string, inserting the decimal point
@@ -486,40 +572,21 @@ class UcumDecimal {
   /// from the larger with borrow propagation, and records whether the result
   /// should be negative in the returned value's [negative] flag.
   UcumDecimal doSubtract(UcumDecimal other) {
-    int max = math.max(decimal, other.decimal);
-    var s1 = stringMultiply('0', max - decimal + 1) + digits;
-    var s2 = stringMultiply('0', max - other.decimal + 1) + other.digits;
-
-    if (s1.length < s2.length) {
-      s1 = s1 + stringMultiply('0', s2.length - s1.length);
-    } else if (s2.length < s1.length) {
-      s2 = s2 + stringMultiply('0', s1.length - s2.length);
-    }
-
-    String s3;
-    final neg = s1.compareTo(s2) < 0;
-    if (neg) {
-      s3 = s2;
-      s2 = s1;
-      s1 = s3;
-    }
-
-    s3 = stringSubtraction(s1, s2);
-
-    if (s3.isNotEmpty && s3[0] == '1') {
-      max++;
-    } else {
-      s3 = delete(s3, 0, 1);
-    }
-
-    if (max != s3.length) {
-      if (max < 0) {
-        throw Exception('Unhandled');
-      } else if (max < s3.length) {
-        s3 = insert('.', s3, max);
-      } else {
-        throw Exception('Unhandled');
-      }
+    // Exact: both magnitudes as integers at the longer of the two fractions.
+    // The digit-string version (as Ucum-java's) threw when the decimal point
+    // sat left of the first digit: 0.05 - 0.0025, 0.001 - 0.001.
+    final thisFraction = digits.length - decimal;
+    final otherFraction = other.digits.length - other.decimal;
+    final fraction = math.max(math.max(thisFraction, otherFraction), 0);
+    final a =
+        BigInt.parse(digits) * BigInt.from(10).pow(fraction - thisFraction);
+    final b = BigInt.parse(other.digits) *
+        BigInt.from(10).pow(fraction - otherFraction);
+    final neg = a < b;
+    var s3 = (a - b).abs().toString();
+    if (fraction > 0) {
+      s3 = s3.padLeft(fraction + 1, '0');
+      s3 = insert('.', s3, s3.length - fraction);
     }
 
     // s3 was built above from two valid decimals, so this cannot throw; if
@@ -598,93 +665,106 @@ class UcumDecimal {
   /// down to the appropriate result precision (whole-number operands keep full
   /// precision; otherwise the smaller operand precision is used).
   UcumDecimal multiply(UcumDecimal other) {
+    final limit = _multiplyPrecisionLimit;
+    if (digits.length > limit || other.digits.length > limit) {
+      // Operands with more digits than the limit are rounded first, so that
+      // the cost is bounded.
+      return _roundedTo(limit)._doMultiply(other._roundedTo(limit), limit);
+    }
+    return _doMultiply(other, limit);
+  }
+
+  UcumDecimal _doMultiply(UcumDecimal other, int limit) {
     if (isZero() || other.isZero()) {
       return UcumDecimal.zero();
     }
 
-    final int max = math.max(decimal, other.decimal);
-    var s1 = stringMultiply('0', max - decimal + 1) + digits;
-    var s2 = stringMultiply('0', max - other.decimal + 1) + other.digits;
+    // Multiply the significant digits as integers: the cost depends only on
+    // the number of digits, not the magnitude. The value is
+    // digits x 10^(decimal - digits.length).
+    var res = (BigInt.parse(digits) * BigInt.parse(other.digits)).toString();
+    var dec = res.length +
+        (decimal - digits.length) +
+        (other.decimal - other.digits.length);
 
-    if (s1.length < s2.length) {
-      s1 = s1 + stringMultiply('0', s2.length - s1.length);
-    } else if (s2.length < s1.length) {
-      s2 = s2 + stringMultiply('0', s1.length - s2.length);
-    }
-
-    if (s2.compareTo(s1) > 0) {
-      final temp = s1;
-      s1 = s2;
-      s2 = temp;
-    }
-
-    var s = List<String>.generate(s2.length, (_) => '');
-
-    int carry;
-    for (var i = s2.length - 1; i >= 0; i--) {
-      s[i] = stringMultiply('0', s2.length - (i + 1));
-      carry = 0;
-      for (var j = s1.length - 1; j >= 0; j--) {
-        final t = carry + (dig(s1[j]) * dig(s2[i]));
-        s[i] = '${cdig(t % 10)}${s[i]}';
-        carry = t ~/ 10;
-      }
-      while (carry > 0) {
-        s[i] = '${cdig(carry % 10)}${s[i]}';
-        carry ~/= 10;
+    if (res.length > limit) {
+      res = _roundDigits(res, limit);
+      if (res.length > limit) {
+        // Carried into a new leading digit.
+        res = res.substring(0, limit);
+        dec++;
       }
     }
 
-    final maxLength = s.map((str) => str.length).reduce(math.max);
-    s = s
-        .map((str) => stringMultiply('0', maxLength - str.length) + str)
-        .toList();
-
-    var result = '';
-    carry = 0;
-    for (var i = maxLength - 1; i >= 0; i--) {
-      for (final str in s) {
-        carry += dig(str[i]);
-      }
-      result = '${cdig(carry % 10)}$result';
-      carry ~/= 10;
-    }
-
-    if (carry > 0) {
-      throw Exception('Internal logic error');
-    }
-
-    var decimalPos = result.length - ((s1.length - (max + 1)) * 2);
-    while (result.isNotEmpty && result != '0' && result.startsWith('0')) {
-      result = result.substring(1);
-      decimalPos--;
-    }
-
-    int precisionResult;
+    int prec;
     if (isWholeNumber() && other.isWholeNumber()) {
-      precisionResult = math.max(
+      // At least the specified precision, and possibly more.
+      prec = math.max(
         math.max(digits.length, other.digits.length),
         math.min(precision, other.precision),
       );
     } else if (isWholeNumber()) {
-      precisionResult = other.precision;
+      prec = other.precision;
     } else if (other.isWholeNumber()) {
-      precisionResult = precision;
+      prec = precision;
     } else {
-      precisionResult = math.min(precision, other.precision);
+      prec = math.min(precision, other.precision);
+    }
+    prec = math.min(prec, limit);
+    while (res.length > prec && res.endsWith('0')) {
+      res = res.substring(0, res.length - 1);
     }
 
-    while (result.length > precisionResult && result.endsWith('0')) {
-      result = result.substring(0, result.length - 1);
-    }
-
-    final newUcumDecimal = UcumDecimal()
-      ..setValueUcumDecimal(result)
-      ..precision = precisionResult
-      ..decimal = decimalPos
+    return UcumDecimal()
+      ..setValueUcumDecimal(res)
+      ..precision = prec
+      ..decimal = dec
       ..negative = negative != other.negative
       ..scientific = scientific || other.scientific;
-    return newUcumDecimal;
+  }
+
+  /// Rounds a string of digits (half up) to [limit] digits. The decimal point
+  /// doesn't move unless the rounding carries into a new leading digit
+  /// (999.. -> 1000..), when the result has limit+1 digits.
+  static String _roundDigits(String s, int limit) {
+    if (s.length <= limit) {
+      return s;
+    }
+    var up = s.codeUnitAt(limit) >= 0x35;
+    final rs = s.substring(0, limit).codeUnits.toList();
+    var i = rs.length - 1;
+    while (up && i >= 0) {
+      if (rs[i] == 0x39) {
+        rs[i] = 0x30;
+        i--;
+      } else {
+        rs[i]++;
+        up = false;
+      }
+    }
+    final r = String.fromCharCodes(rs);
+    return up ? '1$r' : r;
+  }
+
+  /// This value rounded (half up) to at most [limit] significant digits, or
+  /// this value if it is already short enough.
+  UcumDecimal roundedTo(int limit) => _roundedTo(limit);
+
+  /// This value rounded to at most [limit] significant digits (or this, if
+  /// it is already short enough).
+  UcumDecimal _roundedTo(int limit) {
+    if (digits.length <= limit) {
+      return this;
+    }
+    final result = copy();
+    var r = _roundDigits(digits, limit);
+    if (r.length > limit) {
+      r = r.substring(0, limit);
+      result.decimal++;
+    }
+    return result
+      ..digits = r
+      ..precision = math.min(precision, limit);
   }
 
   /// Operator form of [multiply].
@@ -717,14 +797,24 @@ class UcumDecimal {
   /// producing a quotient rounded to the appropriate result precision. Throws
   /// a [UcumException] on division by zero.
   UcumDecimal divide(UcumDecimal other) {
+    final limit = _dividePrecisionLimit;
+    if (digits.length > limit || other.digits.length > limit) {
+      // Operands with more digits than the limit are rounded first, so that
+      // the cost is bounded.
+      return _roundedTo(limit)._doDivide(other._roundedTo(limit), limit);
+    }
+    return _doDivide(other, limit);
+  }
+
+  UcumDecimal _doDivide(UcumDecimal other, int limit) {
     if (isZero()) {
       return UcumDecimal.zero();
     } else if (other.isZero()) {
       throw UcumException('Attempt to divide $toString() by zero');
     } else {
       final s = '0${other.digits}';
-      final m = math.max(digits.length, other.digits.length) +
-          40; // max loops we'll do
+      // Max loops we'll do.
+      final m = math.max(digits.length, other.digits.length) + limit;
       final tens = List<String>.filled(10, '');
       tens[0] = stringAddition(stringMultiply('0', s.length), s);
       for (var i = 1; i < 10; i++) {

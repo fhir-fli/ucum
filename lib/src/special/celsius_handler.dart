@@ -17,26 +17,13 @@ class CelsiusHandler extends SpecialUnitHandler {
     return UcumDecimal.one();
   }
 
+  /// Ucum-java 1.0.12: what is added to a Cel value before it is
+  /// multiplied by [getValue] to give kelvin.
   @override
-  UcumDecimal getOffset() {
-    // Assuming a constructor that takes a string and precision
-    return UcumDecimal.fromString('-273.15', 24);
-  }
+  UcumDecimal getOffset() => UcumDecimal.fromString('273.15', 24);
 
   @override
   bool hasOffset() {
     return true;
   }
-
-  /// K = Cel + 273.15
-  @override
-  UcumDecimal toRatio(UcumDecimal value) =>
-      SpecialUnitHandler.atWorkingPrecision(value)
-          .add(UcumDecimal.fromString('273.15', 24));
-
-  /// Cel = K - 273.15
-  @override
-  UcumDecimal fromRatio(UcumDecimal value) =>
-      SpecialUnitHandler.atWorkingPrecision(value)
-          .subtract(UcumDecimal.fromString('273.15', 24));
 }

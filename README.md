@@ -21,7 +21,7 @@ in any FHIR-version model.
 
 ```yaml
 dependencies:
-  ucum: ^0.9.0
+  ucum: ^0.10.0
 ```
 
 ## Usage
@@ -45,7 +45,7 @@ print(ucum.resolveCommonUnit('hours'));  // h
 
 // Conversion — including correct affine temperature handling.
 print(ucum.convert(UcumDecimal.fromString('37'), 'Cel', 'K'));        // 310.15
-print(ucum.convert(UcumDecimal.fromString('98.6'), '[degF]', 'Cel')); // 37
+print(ucum.convert(UcumDecimal.fromString('98.6'), '[degF]', 'Cel')); // 37.000000000000000000000
 print(ucum.convert(UcumDecimal.fromString('15'), '/min', '/h'));      // 900
 
 // Canonical forms and comparability.
@@ -83,15 +83,17 @@ print(dose + '0.25 mg'); // 500 (in dose's resolved unit, ug)
   never rewritten — `mph` stays milli-phot, because it *is* valid UCUM.
 - `ValidatedQuantity` uses the lenient layer automatically.
 
-### Affine temperatures
+### Temperatures
 
-Celsius and Fahrenheit are affine scales — they have no multiplicative
-canonical form, so unit-level canonicalization (`getCanonicalUnits('Cel')`)
-throws, exactly like Ucum-java. Conversions and quantity comparisons work
-correctly (`convert`, `getCanonicalForm(Pair)`, `ValidatedQuantity`) by
-routing through the Kelvin ratio scale, the approach used by ucum-lhc.
-Compound or prefixed affine units (`Cel/s`, `mCel`) throw rather than
-silently mis-convert.
+Celsius, Fahrenheit and Réaumur have an offset from zero. Conversions go
+through kelvin, so `convert`, `getCanonicalForm(Pair)` and
+`ValidatedQuantity` give exact results. Unit-level canonicalisation
+(`getCanonicalUnits('Cel')`) gives `K`, as Ucum-java 1.0.12 does. Compound
+or prefixed offset units (`Cel/s`, `mCel`) throw rather than mis-convert.
+
+Ucum-java 1.0.12 rounds the kelvin value to the input's significant figures
+(`98.6 [degF]` becomes 36.85 Cel). This package keeps the digits, so it
+gives 37.000000000000000000000 (carried at 24 digits).
 
 ## Regenerating the unit data
 

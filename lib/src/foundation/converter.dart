@@ -37,7 +37,14 @@ import 'package:ucum/src/internal.dart';
 class Converter {
   /// Creates a converter backed by [model] (for unit/prefix lookups) and
   /// [handlers] (for special, non-linear units).
-  Converter(this.model, this.handlers);
+  ///
+  /// With [unitsOnly], only the units are wanted (not a value): a special
+  /// unit with an offset (Cel, [degF]) is simply its units (K), the offset
+  /// not mattering (Ucum-java 1.0.12).
+  Converter(this.model, this.handlers, {this.unitsOnly = false});
+
+  /// Whether only the canonical units are wanted, not a value.
+  final bool unitsOnly;
 
   /// The unit model providing base units, defined units and prefixes.
   UcumModel model;
@@ -55,7 +62,7 @@ class Converter {
   /// resulting base units. [indent] is used only for debug tracing.
   Canonical normaliseTerm(String indent, Term term) {
     final result =
-        Canonical(UcumDecimal.fromString('1.00000000000000000000000'));
+        Canonical(UcumDecimal.fromString('1.000000000000000000000000000000'));
 
     debugTerm(indent, 'canonicalise', term);
     var div = false;
@@ -129,7 +136,7 @@ class Converter {
   /// definition, then applies the exponent and prefix value to the scalar.
   Canonical normaliseSymbol(String indent, Symbol sym) {
     final result =
-        Canonical(UcumDecimal.fromString('1.00000000000000000000000'));
+        Canonical(UcumDecimal.fromString('1.000000000000000000000000000000'));
 
     if (sym.exponent != null) {
       if (sym.unit is BaseUnit) {
@@ -183,12 +190,11 @@ class Converter {
       } else {
         u = handlers.get(unit.code)?.getUnits();
         v = handlers.get(unit.code)?.getValue();
-        if (handlers.get(unit.code)?.hasOffset() ?? false) {
-          // An affine scale (Cel, [degF]) has no multiplicative canonical
-          // form: folding the offset into the factor silently corrupts every
-          // conversion (37 Cel became -10069.55 K). Ucum-java throws here for
-          // the same reason; absolute conversions are handled separately in
-          // UcumService.convert via SpecialUnitHandler.toRatio/fromRatio.
+        if ((handlers.get(unit.code)?.hasOffset() ?? false) && !unitsOnly) {
+          // The value isn't available here: a value in a unit with an offset
+          // can only be converted when the unit stands alone (UcumService
+          // does that), not as part of a larger one (Cel/h). Ucum-java
+          // 1.0.12 Converter.expandDefinedUnit.
           throw UcumException(
             'Not handled yet (special unit with offset from 0 at '
             'intersect)',
@@ -201,8 +207,11 @@ class Converter {
     debugTerm(indent, 'now handle', t);
     final result = normaliseTerm('$indent  ', t);
     if (v != null) {
-      // Ensure unit conversion constants don't limit canonical precision
-      // (similar to how prefix values have precision=24)
+      // A unit's definition is exact (12 [in_i] is a foot, not 12 to two
+      // significant figures), so its value is carried at 24 digits, as
+      // prefixes are. Ucum-java reads a whole value at its own precision and
+      // gives 5 [ft_i] = 1.52 m and 72 [in_i] = 183 cm; this gives 1.524 m
+      // and 182.88 cm.
       final vAdj =
           v.precision < 24 ? UcumDecimal.fromString(v.asUcumDecimal(), 24) : v;
       result.value = result.value.multiply(vAdj);

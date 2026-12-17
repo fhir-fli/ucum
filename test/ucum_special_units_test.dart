@@ -61,11 +61,18 @@ void main() {
   });
 
   group('affine units are loud, never silently wrong', () {
-    test('unit-level canonicalization of an affine unit throws', () {
-      // A multiplicative canonical form cannot represent an affine scale;
-      // Ucum-java throws here too.
+    test('the canonical units of an affine unit are its ratio units', () {
+      // Only the units are wanted, so the offset doesn't matter (Ucum-java
+      // 1.0.12 UcumIssue22Tests.testDegreeCanonicalForm: "K" for Cel and
+      // [degF]). A value still can't be converted inside a larger unit.
+      expect(ucumService.getCanonicalUnits('Cel'), 'K');
+      expect(ucumService.getCanonicalUnits('[degF]'), 'K');
+      expect(ucumService.getCanonicalUnits('[degRe]'), 'K');
+      expect(ucumService.validateCanonicalUnits('Cel', 'K'), '');
       expect(
-        () => ucumService.getCanonicalUnits('Cel'),
+        () => ucumService.getCanonicalForm(
+          Pair(value: UcumDecimal.fromString('1'), unit: 'Cel/h'),
+        ),
         throwsA(isA<UcumException>()),
       );
     });
@@ -127,6 +134,53 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  group('Ucum-java 1.0.12 UcumIssue22Tests', () {
+    double conv(String value, String from, String to) => double.parse(
+          ucumService
+              .convert(UcumDecimal.fromString(value, 15), from, to)
+              .asUcumDecimal(),
+        );
+
+    test('degree conversion', () {
+      expect(conv('100', 'Cel', 'K'), closeTo(373.15, 1e-10));
+      expect(conv('100', '[degF]', 'Cel'), closeTo(37.7777777778, 1e-9));
+      expect(conv('-40', 'Cel', '[degF]'), closeTo(-40, 1e-10));
+      expect(conv('373.15', 'K', 'Cel'), closeTo(100, 1e-10));
+      expect(conv('80', '[degRe]', 'Cel'), closeTo(100, 1e-10));
+      expect(conv('0', 'K', '[degF]'), closeTo(-459.67, 1e-10));
+      expect(() => conv('1', 'Cel/h', 'K/h'), throwsA(isA<UcumException>()));
+      expect(() => conv('1', 'Cel', 'm'), throwsA(isA<UcumException>()));
+    });
+
+    test('degree canonical form', () {
+      final c = ucumService.getCanonicalForm(
+        Pair(value: UcumDecimal.fromString('37'), unit: 'Cel'),
+      );
+      expect(c.unit, 'K');
+      expect(double.parse(c.value.asUcumDecimal()), closeTo(310.15, 1e-10));
+      final f = ucumService.getCanonicalForm(
+        Pair(value: UcumDecimal.fromString('98.6'), unit: '[degF]'),
+      );
+      expect(f.unit, 'K');
+      expect(double.parse(f.value.asUcumDecimal()), closeTo(310.15, 1e-10));
+      expect(ucumService.isComparable('Cel', '[degF]'), isTrue);
+      expect(ucumService.isComparable('Cel', 'kg'), isFalse);
+    });
+  });
+
+  group('temperatures keep their digits through kelvin', () {
+    // Ucum-java 1.0.12 rounds the kelvin value to the input's significant
+    // figures, counted from absolute zero: it gives 98.6 [degF] = 36.85 Cel
+    // and 0 Cel = 32.33 [degF]. Here the value is carried at 24 digits.
+    test('clinical temperatures convert exactly', () {
+      expectValue(convert('98.6', '[degF]', 'Cel'), '37');
+      expectValue(convert('37', 'Cel', '[degF]'), '98.6');
+      expectValue(convert('0', 'Cel', '[degF]'), '32');
+      expectValue(convert('38.5', 'Cel', '[degF]'), '101.3');
+      expectValue(convert('104', '[degF]', 'Cel'), '40');
     });
   });
 

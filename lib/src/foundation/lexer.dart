@@ -36,7 +36,7 @@ import 'package:ucum/src/internal.dart';
 /// exposed via [token] and [type], and [start] records where it began.
 class Lexer {
   /// Creates a lexer over [source] and reads the first token.
-  Lexer(this.source) {
+  Lexer(String? source) : source = source ?? '' {
     consume();
   }
 
@@ -45,7 +45,7 @@ class Lexer {
   static const String noChar = '';
 
   /// The unit string being scanned.
-  late String source;
+  final String source;
 
   /// Current read position within [source].
   int index = 0;
@@ -76,8 +76,8 @@ class Lexer {
               checkNumber(ch) ||
               checkNumberOrSymbol(ch)))) {
         throw UcumException(
-          "Error processing unit '$source': unexpected character '$ch' "
-          'at position $start',
+          "Error processing unit '${Utilities.truncate(source)}': unexpected "
+          "character '$ch' at position $start",
         );
       }
     }
@@ -92,19 +92,20 @@ class Lexer {
     var isSymbol = false;
     var inBrackets = false;
     if (isValidSymbolChar(c, true, false)) {
-      token = c;
-      isSymbol = isSymbol || !(c!.compareTo('0') >= 0 && c.compareTo('9') <= 0);
+      final b = StringBuffer(c!);
+      isSymbol = isSymbol || !(c.compareTo('0') >= 0 && c.compareTo('9') <= 0);
       inBrackets = checkBrackets(c, inBrackets);
       c = peekChar();
       inBrackets = checkBrackets(c, inBrackets);
       while (isValidSymbolChar(c, !isSymbol || inBrackets, inBrackets)) {
-        token = token! + c!;
+        b.write(c);
         isSymbol = isSymbol ||
-            (c != noChar && !(c.compareTo('0') >= 0 && c.compareTo('9') <= 0));
+            (c != noChar && !(c!.compareTo('0') >= 0 && c.compareTo('9') <= 0));
         index++;
         c = peekChar();
         inBrackets = checkBrackets(c, inBrackets);
       }
+      token = b.toString();
       if (isSymbol) {
         type = TokenType.symbol;
       } else {
@@ -123,7 +124,8 @@ class Lexer {
     if (ch == '[') {
       if (inBrackets) {
         throw UcumException(
-          "Error processing unit '$source': Nested [ at position $start",
+          "Error processing unit '${Utilities.truncate(source)}': Nested [ "
+          'at position $start',
         );
       } else {
         return true;
@@ -132,7 +134,8 @@ class Lexer {
     if (ch == ']') {
       if (!inBrackets) {
         throw UcumException(
-          "Error processing unit '$source': ] without [ at position $start",
+          "Error processing unit '${Utilities.truncate(source)}': ] without [ "
+          'at position $start',
         );
       } else {
         return false;
@@ -185,16 +188,18 @@ class Lexer {
   bool checkNumber(String? ch) {
     var c = ch;
     if (c == '+' || c == '-') {
-      token = c;
+      final b = StringBuffer(c!);
       c = peekChar();
       while ((c?.compareTo('0') ?? -1) >= 0 && (c?.compareTo('9') ?? 1) <= 0) {
-        token = token! + c!;
+        b.write(c);
         index++;
         c = peekChar();
       }
+      token = b.toString();
       if (token!.length == 1) {
         throw UcumException(
-          "Error processing unit '$source': unexpected character '$c' "
+          "Error processing unit '${Utilities.truncate(source)}': unexpected "
+          "character '$c' "
           'at position $start: a + or - must be followed by at least '
           'one digit',
         );
@@ -213,19 +218,25 @@ class Lexer {
     if (c == '{') {
       final buffer = StringBuffer();
       while (c != '}') {
-        c = nextChar();
-        // Java's lexer returns a NO_CHAR sentinel at end of input and throws
-        // there; our nextChar() returns null, which must terminate the loop
-        // the same way or an unmatched '{' spins forever.
-        if (c == null) {
+        // Ucum-java 1.0.11: the end of the input before '}' is an
+        // unterminated annotation.
+        if (index >= source.length) {
           throw UcumException(
-            "Error processing unit '$source': unterminated annotation",
+            "Error processing unit '${Utilities.truncate(source)}': "
+            'unterminated annotation',
           );
         }
+        c = nextChar()!;
         if (!Utilities.isAsciiChar(c)) {
           throw UcumException(
-            "Error processing unit '$source': Annotation contains "
-            'non-ascii characters',
+            "Error processing unit '${Utilities.truncate(source)}': "
+            'Annotation contains non-ascii characters',
+          );
+        }
+        if (c == '{') {
+          throw UcumException(
+            "Error processing unit '${Utilities.truncate(source)}': an "
+            "annotation can't contain '{'",
           );
         }
         buffer.write(c);
@@ -246,6 +257,15 @@ class Lexer {
       return true;
     }
     return false;
+  }
+
+  /// Throws a [UcumException] for [errMsg] at the current token, as
+  /// Ucum-java's Lexer.error.
+  Never error(String errMsg) {
+    throw UcumException(
+      "Error processing unit '${Utilities.truncate(source)}': $errMsg' at "
+      'position $start',
+    );
   }
 
   /// Parses the current token as an integer, ignoring a leading `+`.

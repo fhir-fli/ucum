@@ -37,88 +37,153 @@ class ExpressionParser {
   /// Creates a parser resolving units and prefixes against [model].
   ExpressionParser(this.model);
 
+  // Limits on the complexity of a unit expression (Ucum-java 1.0.11).
+  // Converting a unit to canonical form multiplies exact decimal values once
+  // per unit of exponent, so without these a short hostile unit string
+  // (e.g. "km2000000000" or a long chain of "Ym24") can consume unbounded
+  // CPU. They are well beyond anything used in practice (the largest real
+  // exponents are things like 10*23 or 10*-24).
+
+  /// Largest absolute value of any single exponent.
+  static const int maxExponent = 30;
+
+  /// Largest sum of the absolute values of all exponents in the expression.
+  static const int maxTotalExponent = 60;
+
+  /// Most symbols and numbers in the expression.
+  static const int maxComponents = 20;
+
+  /// Deepest nesting of brackets.
+  static const int maxNesting = 10;
+
+  /// Most terms (annotations and stray '/'s included); each is a level of
+  /// recursion.
+  static const int maxTerms = 50;
+
   /// The unit model used to resolve symbols and prefixes.
   UcumModel model;
 
-  /// Parses [code] into a [Term] tree, throwing if trailing input remains
-  /// unconsumed (a syntax error).
+  int _componentCount = 0;
+  int _totalExponent = 0;
+  int _nesting = 0;
+  int _termCount = 0;
+
+  /// Parses [code] into a [Term] tree, throwing a [UcumException] for a
+  /// syntax error or input left unconsumed.
   Term parse(String code) {
+    _componentCount = 0;
+    _totalExponent = 0;
+    _nesting = 0;
+    _termCount = 0;
     final lexer = Lexer(code);
-    final res = parseTerm(lexer, true);
-    if (!lexer.finished()) {
-      throw UcumException(
-        'Expression was not parsed completely. Syntax Error? - Code: $code',
+    if (lexer.type == TokenType.none) {
+      throw UcumException('The unit is empty'); // (unity is "1")
+    }
+    Term res;
+    if (lexer.type == TokenType.solidus) {
+      // `<main-term> ::= "/" <term> | <term>`: a leading "/" only here, for the
+      // whole expression.
+      _termCount++;
+      res = Term()..op = Operator.division;
+      lexer.consume();
+      res.term = parseTerm(lexer);
+    } else {
+      res = parseTerm(lexer);
+    }
+    // Every token used: a ")" that closes nothing is the token left over.
+    if (lexer.type != TokenType.none || !lexer.finished()) {
+      lexer.error(
+        "Unexpected '${lexer.token}': the unit was not parsed completely",
       );
     }
     return res;
   }
 
-  /// Parses one term from [lexer]: a leading component followed by an optional
-  /// operator and continuation term. [first] marks the start of an expression
-  /// (or sub-expression), where an empty input yields the factor `1`.
-  Term parseTerm(Lexer lexer, bool first) {
+  /// A term: `<term> "." <component>`, `<term> "/" <component>` or
+  /// `<component>`, where a component may be an annotation, or have one after
+  /// it (only one). The grammar has annotations only after a unit, but
+  /// UCUM's own common units have them after a number (/100{WBC}) and a
+  /// bracketed term (g/(8.h){shift}), so those are accepted too. The term is
+  /// built right-recursively; the converter applies each operator to the
+  /// component after it, left to right.
+  Term parseTerm(Lexer lexer) {
+    _termCount++;
+    if (_termCount > maxTerms) {
+      lexer.error(
+        'The unit expression is too complex (limit is $maxTerms terms)',
+      );
+    }
     final res = Term();
-    if (first && lexer.type == TokenType.none) {
-      res.comp = Factor(1);
-    } else if (lexer.type == TokenType.solidus) {
-      res.op = Operator.division;
+    final annotation = lexer.type == TokenType.annotation;
+    if (annotation) {
+      res.comp = Factor(1); // still lose the annotation
       lexer.consume();
-      res.term = parseTerm(lexer, false);
     } else {
-      // TODO(Dokotela): this does not exactly mirror Java, but passes tests
-      if (lexer.type == TokenType.annotation) {
-        // Handle annotation - assuming it's skipped or processed elsewhere
-        res.comp = Factor(1); // Example handling, might need to be adjusted
+      res.comp = parseComp(lexer);
+    }
+    if (lexer.type != TokenType.none && lexer.type != TokenType.close) {
+      if (lexer.type == TokenType.solidus) {
+        res.op = Operator.division;
         lexer.consume();
-      } else {
-        res.comp = parseComp(lexer);
-      }
-
-      if (lexer.type != TokenType.none && lexer.type != TokenType.close) {
-        if (lexer.type == TokenType.solidus) {
-          res.op = Operator.division;
-          lexer.consume();
-        } else if (lexer.type == TokenType.period) {
-          res.op = Operator.multiplication;
-          lexer.consume();
-        } else if (lexer.type == TokenType.annotation) {
-          res.op = Operator.multiplication; // Implicit multiplication
-        } else {
-          throw UcumException("Expected '/' or '.'");
+      } else if (lexer.type == TokenType.period) {
+        res.op = Operator.multiplication;
+        lexer.consume();
+      } else if (lexer.type == TokenType.annotation) {
+        if (annotation) {
+          lexer.error("An annotation can't follow another annotation");
         }
-        res.term = parseTerm(lexer, false);
+        res.op = Operator.multiplication; // implicit
+      } else {
+        lexer.error("Expected '/' or '.'");
       }
+      res.term = parseTerm(lexer);
     }
     return res;
   }
 
   /// Parses a single component from [lexer]: a numeric factor, a symbol, or a
-  /// parenthesised sub-term.
+  /// bracketed sub-term.
   Component parseComp(Lexer lexer) {
+    if (lexer.type == TokenType.number || lexer.type == TokenType.symbol) {
+      _componentCount++;
+      if (_componentCount > maxComponents) {
+        lexer.error(
+          'Too many components in the unit expression (limit is '
+          '$maxComponents)',
+        );
+      }
+    }
     if (lexer.type == TokenType.number) {
-      final fact = Factor(lexer.getTokenAsInt());
+      if (lexer.token!.startsWith('+') || lexer.token!.startsWith('-')) {
+        lexer.error("A number can't have a sign (only an exponent can)");
+      }
+      final fact = Factor(_parseInt(lexer));
       lexer.consume();
       return fact;
     } else if (lexer.type == TokenType.symbol) {
       return parseSymbol(lexer);
     } else if (lexer.type == TokenType.none) {
-      throw UcumException(
-        'Unexpected end of expression looking for a symbol or a number',
-      );
+      lexer.error('unexpected end of expression looking for a symbol or a '
+          'number');
     } else if (lexer.type == TokenType.open) {
+      _nesting++;
+      if (_nesting > maxNesting) {
+        lexer.error('Brackets are nested too deeply (limit is $maxNesting)');
+      }
       lexer.consume();
-      final res = parseTerm(lexer, true);
+      final res = parseTerm(lexer);
+      _nesting--;
       if (lexer.type == TokenType.close) {
         lexer.consume();
       } else {
-        throw UcumException(
-          "Unexpected Token Type '${lexer.type}' looking for a close "
-          'bracket',
+        lexer.error(
+          "Unexpected Token Type '${lexer.type!.name.toUpperCase()}' looking "
+          'for a close bracket',
         );
       }
       return res;
     } else {
-      throw UcumException('Unexpected token looking for a symbol or a number');
+      lexer.error('unexpected token looking for a symbol or a number');
     }
   }
 
@@ -155,19 +220,41 @@ class ExpressionParser {
       if (unit != null) {
         symbol.unit = unit;
       } else if (sym != '1') {
-        throw UcumException("Error processing unit: '${lexer.source}' The unit "
-            "'$sym' is unknown at position ${lexer.start}");
+        lexer.error("The unit '${Utilities.truncate(sym)}' is unknown");
       }
     }
 
     lexer.consume();
     if (lexer.type == TokenType.number) {
-      symbol.exponent = lexer.getTokenAsInt();
+      final exp = _parseInt(lexer);
+      if (exp > maxExponent || exp < -maxExponent) {
+        lexer.error(
+          'The exponent $exp is too large (limit is +/-$maxExponent)',
+        );
+      }
+      symbol.exponent = exp;
       lexer.consume();
     } else {
       symbol.exponent = 1;
     }
+    _totalExponent += symbol.exponent!.abs();
+    if (_totalExponent > maxTotalExponent) {
+      lexer.error(
+        'The exponents in the unit expression are too large in total (limit '
+        'is $maxTotalExponent)',
+      );
+    }
 
     return symbol;
+  }
+
+  /// The current token as a 32-bit integer, as Java's Integer.parseInt.
+  int _parseInt(Lexer lexer) {
+    final t = lexer.token!;
+    final v = int.tryParse(t.startsWith('+') ? t.substring(1) : t);
+    if (v == null || v < -2147483648 || v > 2147483647) {
+      lexer.error("The number '${Utilities.truncate(t)}' is not valid");
+    }
+    return v;
   }
 }

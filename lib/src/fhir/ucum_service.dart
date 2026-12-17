@@ -74,7 +74,7 @@ class UcumService {
 
   /// Searches the [model] for concepts of the given [kind] matching [text],
   /// interpreting [text] as a regular expression when [isRegex] is true.
-  List<UcumConcept> search(ConceptKind kind, String text, bool isRegex) {
+  List<UcumConcept> search(ConceptKind? kind, String text, bool isRegex) {
     assert(
       text.isNotEmpty,
       paramError('search', 'text', 'must not be null or empty'),
@@ -102,20 +102,25 @@ class UcumService {
   /// Spec-strict validation of a UCUM unit string: returns null when [unit]
   /// parses as valid UCUM, otherwise the error message explaining why it did
   /// not.
-  String? validate(String unit) {
-    assert(
-      unit.isNotEmpty,
-      paramError('validate', 'unit', 'must not be null or empty'),
-    );
+  String? validate(String? unit) {
+    // Not an assertion: callers rely on validate() to report bad input
+    // (Ucum-java 1.0.11).
+    if (unit == null) {
+      return 'unit must not be null';
+    }
     try {
       ExpressionParser(model).parse(unit);
       return null;
     } on Exception catch (e) {
-      // As UcumService.validate in the Java reference: any parse failure is
-      // the unit's problem and comes back as the message.
-      return e is UcumException ? e.message : e.toString();
+      return _errorMessage(e);
     }
   }
+
+  /// The message of [e] for a validate method: as UcumService.validate in
+  /// the Java reference, any parse failure is the unit's problem and comes
+  /// back as the message.
+  String _errorMessage(Exception e) =>
+      e is UcumException ? e.message : e.toString();
 
   /// Validates that [unit] belongs to the named physical [property] (e.g.
   /// 'length', 'concentration'). Returns an empty string on success, or an
@@ -136,24 +141,26 @@ class UcumService {
 
     try {
       final term = ExpressionParser(model).parse(unit);
-      final can = Converter(model, handlers).convert(term);
+      final can = Converter(model, handlers, unitsOnly: true).convert(term);
       final cu = ExpressionComposer().composeCanonical(can, false);
       if (can.units.length == 1) {
         if (property == can.units[0].base.property) {
           return '';
         } else {
-          return 'unit $unit is of the property type '
-              '${can.units[0].base.property} ($cu), not $property as required.';
+          return 'unit ${Utilities.truncate(unit)} is of the property type '
+              '${can.units[0].base.property} ($cu), not '
+              '${Utilities.truncate(property)} as required.';
         }
       }
       // Defined special case
       if (property == 'concentration' && (cu == 'g/L' || cu == 'mol/L')) {
         return '';
       }
-      return 'unit $unit has the base units $cu, and are not from the '
-          'property $property as required.';
+      return 'unit ${Utilities.truncate(unit)} has the base units $cu, and '
+          'are not from the property ${Utilities.truncate(property)} as '
+          'required.';
     } on Exception catch (e) {
-      return e.toString();
+      return _errorMessage(e);
     }
   }
 
@@ -176,14 +183,15 @@ class UcumService {
 
     try {
       final term = ExpressionParser(model).parse(unit);
-      final can = Converter(model, handlers).convert(term);
+      final can = Converter(model, handlers, unitsOnly: true).convert(term);
       final cu = ExpressionComposer().composeCanonical(can, false);
       if (canonical != cu) {
-        return 'unit $unit has the base units $cu, not $canonical as required.';
+        return 'unit ${Utilities.truncate(unit)} has the base units $cu, not '
+            '${Utilities.truncate(canonical)} as required.';
       }
       return '';
     } on Exception catch (e) {
-      return e.toString();
+      return _errorMessage(e);
     }
   }
 
@@ -206,17 +214,34 @@ class UcumService {
   /// becomes 'g/L'-equivalent base units. Throws [UcumException] if [unit]
   /// cannot be parsed or converted.
   String getCanonicalUnits(String unit) {
-    assert(
-      checkStringParam(unit),
-      paramError('getCanonicalUnits', 'unit', 'must not be null or empty'),
-    );
+    final u = _unity(unit);
     try {
-      final term = ExpressionParser(model).parse(unit);
-      return ExpressionComposer()
-          .composeCanonical(Converter(model, handlers).convert(term), false);
-    } catch (e) {
-      throw UcumException('Error processing $unit: $e');
+      final term = ExpressionParser(model).parse(u);
+      return ExpressionComposer().composeCanonical(
+        Converter(model, handlers, unitsOnly: true).convert(term),
+        false,
+      );
+    } on UcumException catch (e) {
+      throw UcumException(
+        'Error processing ${Utilities.truncate(u)}: ${e.message}',
+      );
     }
+  }
+
+  /// In arithmetic (canonical forms, conversion, multiplication...), no unit
+  /// is unity: '' is '1'. validate() and the other checks don't accept it -
+  /// it is not a valid unit (Ucum-java 1.0.11).
+  static String _unity(String unit) => Utilities.noString(unit) ? '1' : unit;
+
+  /// A unit ready to be joined into a larger term: [_unity], and a leading
+  /// solidus written as `1/`. UCUM §7 ■3 makes a leading `/` a unary
+  /// inverse, and its grammar allows it only at the start of the whole
+  /// expression (`<main-term> ::= "/" <term> | <term>`), so `m./d` and
+  /// `m/(/d)` are not valid; `m.1/d` and `m/(1/d)` are. Not in Ucum-java
+  /// 1.0.12, whose multiply and divideBy fail on a unit such as `/d`.
+  static String _operand(String unit) {
+    final u = _unity(unit);
+    return u.startsWith('/') ? '1$u' : u;
   }
 
   /// Returns every non-special defined unit whose canonical form equals the
@@ -247,36 +272,31 @@ class UcumService {
   /// (K) so temperature Pairs can be canonicalized despite having no
   /// multiplicative canonical form.
   Pair getCanonicalForm(Pair value) {
-    assert(
-      checkStringParam(value.unit),
-      paramError(
-        'getCanonicalForm',
-        'value.unit',
-        'must not be null or empty',
-      ),
-    );
+    var v = value;
+    if (Utilities.noString(v.unit)) {
+      v = Pair(value: v.value, unit: _unity(v.unit));
+    }
 
-    final term = ExpressionParser(model).parse(value.unit);
-
-    // Unlike unit-level canonicalization (which must throw for affine
-    // scales — no multiplicative form exists), a Pair carries the actual
-    // measurement value, so a bare Cel/[degF] can be converted onto its
-    // ratio scale (K) and canonicalized from there. This is what lets
-    // FHIRPath/CQL compare temperatures across scales.
-    final special = _offsetHandlerFor(term);
-    if (special != null) {
+    // A temperature on a scale with an offset (Cel, [degF], [degRe]), alone:
+    // in kelvin first (Ucum-java 1.0.12).
+    final offset = _offsetHandler(v.unit);
+    if (offset != null) {
       return getCanonicalForm(
-        Pair(value: special.toRatio(value.value), unit: special.getUnits()),
+        Pair(
+          value: _fromOffsetUnit(offset, v.value),
+          unit: offset.getUnits(),
+        ),
       );
     }
 
+    final term = ExpressionParser(model).parse(v.unit);
     final c = Converter(model, handlers).convert(term);
     Pair p;
     p = Pair(
-      value: value.value.multiply(c.value),
+      value: v.value.multiply(c.value),
       unit: ExpressionComposer().composeCanonical(c, false),
     );
-    if (value.value.isWholeNumber()) {
+    if (v.value.isWholeNumber()) {
       p.value.checkForCouldBeWholeNumber();
     }
     return p;
@@ -287,45 +307,40 @@ class UcumService {
   /// through their ratio scale (K). Throws [UcumException] when the two units
   /// do not share a canonical form (are not convertible).
   UcumDecimal convert(UcumDecimal value, String sourceUnit, String destUnit) {
-    assert(
-      checkStringParam(sourceUnit),
-      paramError('convert', 'sourceUnit', 'must not be null or empty'),
-    );
-    assert(
-      checkStringParam(destUnit),
-      paramError('convert', 'destUnit', 'must not be null or empty'),
-    );
+    final source = _unity(sourceUnit);
+    final dest = _unity(destUnit);
 
-    if (sourceUnit == destUnit) {
+    if (source == dest) {
       return value;
     }
 
-    final srcTerm = ExpressionParser(model).parse(sourceUnit);
-    final dstTerm = ExpressionParser(model).parse(destUnit);
-
-    // Affine special units (Cel, [degF]) have no multiplicative canonical
-    // form, so the canonical path below cannot handle them (the Converter
-    // throws, as Ucum-java does). A *bare* offset unit is instead converted
-    // through its ratio scale (K): scale in, convert linearly, scale out —
-    // the approach ucum-lhc uses. Compound or prefixed offset units (Cel/s,
-    // mCel) still throw from the Converter rather than silently mis-convert.
-    final srcSpecial = _offsetHandlerFor(srcTerm);
-    final dstSpecial = _offsetHandlerFor(dstTerm);
-    if (srcSpecial != null || dstSpecial != null) {
-      final ratioValue = srcSpecial == null ? value : srcSpecial.toRatio(value);
-      final ratioSource = srcSpecial?.getUnits() ?? sourceUnit;
-      final ratioDest = dstSpecial?.getUnits() ?? destUnit;
-      final converted = ratioSource == ratioDest
-          ? ratioValue
-          : convert(ratioValue, ratioSource, ratioDest);
-      final special =
-          dstSpecial == null ? converted : dstSpecial.fromRatio(converted);
-      if (value.isWholeNumber()) {
-        special.checkForCouldBeWholeNumber();
+    // Temperatures on scales with an offset (Cel, [degF], [degRe]): through
+    // kelvin (Ucum-java 1.0.12). A unit with an offset inside a larger one
+    // (Cel/h) can't take a value: the Converter throws.
+    final srcOffset = _offsetHandler(source);
+    final dstOffset = _offsetHandler(dest);
+    if (srcOffset != null || dstOffset != null) {
+      var v = value;
+      var src = source;
+      if (srcOffset != null) {
+        v = _fromOffsetUnit(srcOffset, v);
+        src = srcOffset.getUnits();
       }
-      return special;
+      UcumDecimal res;
+      if (dstOffset != null) {
+        final k = _atWorkingPrecision(convert(v, src, dstOffset.getUnits()));
+        res = k.divide(dstOffset.getValue()).subtract(dstOffset.getOffset());
+      } else {
+        res = convert(v, src, dest);
+      }
+      if (value.isWholeNumber()) {
+        res.checkForCouldBeWholeNumber();
+      }
+      return res;
     }
 
+    final srcTerm = ExpressionParser(model).parse(source);
+    final dstTerm = ExpressionParser(model).parse(dest);
     final src = Converter(model, handlers).convert(srcTerm);
     final dst = Converter(model, handlers).convert(dstTerm);
     final s = ExpressionComposer().composeCanonical(src, false);
@@ -333,7 +348,8 @@ class UcumService {
 
     if (s != d) {
       throw UcumException(
-        'Unable to convert between units $sourceUnit and $destUnit as they '
+        'Unable to convert between units ${Utilities.truncate(source)} and '
+        '${Utilities.truncate(dest)} as they '
         'do not have matching canonical forms ($s and $d respectively)',
       );
     }
@@ -352,8 +368,9 @@ class UcumService {
   /// `dividend/divisor` unit (parenthesizing compound operands) and returning
   /// the canonicalized result [Pair].
   Pair divideBy(Pair dividend, Pair divisor) {
+    String wrap(String u) => u.contains('/') || u.contains('*') ? '($u)' : u;
     final unit =
-        "${dividend.unit.contains("/") || dividend.unit.contains("*") ? "(${dividend.unit})" : dividend.unit}/${divisor.unit.contains("/") || divisor.unit.contains("*") ? "(${divisor.unit})" : divisor.unit}";
+        '${wrap(_operand(dividend.unit))}/${wrap(_operand(divisor.unit))}';
     final res = Pair(value: dividend.value.divide(divisor.value), unit: unit);
     return getCanonicalForm(res);
   }
@@ -367,38 +384,43 @@ class UcumService {
   /// Whether [units1] and [units2] measure the same dimension, i.e. share a
   /// canonical base-unit form and so can be converted between each other.
   bool isComparable(String units1, String units2) {
-    final u1 = getCanonicalUnits(_ratioUnits(units1));
-    final u2 = getCanonicalUnits(_ratioUnits(units2));
+    final u1 = getCanonicalUnits(units1);
+    final u2 = getCanonicalUnits(units2);
     return u1 == u2;
   }
 
-  /// Substitutes a bare affine special unit (Cel, [degF]) with its ratio
-  /// scale unit (K), so comparability and equality can be decided even
-  /// though the affine unit itself has no canonical form. [convert] handles
-  /// the actual affine arithmetic.
-  String _ratioUnits(String unit) {
-    final special = _offsetHandlerFor(ExpressionParser(model).parse(unit));
-    return special?.getUnits() ?? unit;
+  /// The handler of a unit that is a special unit with an offset from zero
+  /// (Cel, [degF], [degRe]) and nothing else, or null (Ucum-java 1.0.12).
+  SpecialUnitHandler? _offsetHandler(String code) {
+    final h = handlers.get(code.trim());
+    return (h != null && h.hasOffset()) ? h : null;
   }
 
-  /// If [term] is exactly one bare symbol — no prefix, exponent 1, nothing
-  /// multiplied or divided — of a special unit whose handler has an offset
-  /// (an affine scale such as Cel or [degF]), returns that handler.
-  SpecialUnitHandler? _offsetHandlerFor(Term term) {
-    if (term.op != null || term.term != null) {
-      return null;
-    }
-    final comp = term.comp;
-    if (comp is! Symbol || comp.prefix != null || (comp.exponent ?? 1) != 1) {
-      return null;
-    }
-    final unit = comp.unit;
-    if (unit is! DefinedUnit || !(unit.isSpecial ?? false)) {
-      return null;
-    }
-    final handler = handlers.get(unit.code);
-    return (handler != null && handler.hasOffset()) ? handler : null;
-  }
+  /// A value in a unit with an offset, in the handler's units:
+  /// (value + offset) * factor (Ucum-java 1.0.12).
+  ///
+  /// Not as Ucum-java 1.0.12, which works at the value's own precision: the
+  /// value's significant figures count from the unit's zero, not from
+  /// absolute zero, so Java rounds the kelvin value of 98.6 [degF] to
+  /// 310 K and gives 36.85 Cel. Here the value is carried at 24 digits
+  /// (as the converter carries unit factors), which gives 37.
+  /// The product is rounded to those 24 digits: [degF]'s factor 5/9 is
+  /// itself only good to 24, and the digits past them are noise
+  /// (0 [degF] gave 255.372222222222222222222242652 K).
+  UcumDecimal _fromOffsetUnit(SpecialUnitHandler handler, UcumDecimal value) =>
+      _atWorkingPrecision(value)
+          .add(handler.getOffset())
+          .multiply(handler.getValue())
+          .roundedTo(_workingPrecision);
+
+  static const int _workingPrecision = 24;
+
+  /// [value] carried at 24 significant digits, so a temperature on an offset
+  /// scale doesn't lose digits when it moves to or from kelvin.
+  static UcumDecimal _atWorkingPrecision(UcumDecimal value) =>
+      value.precision < _workingPrecision
+          ? UcumDecimal.fromString(value.asUcumDecimal(), _workingPrecision)
+          : value;
 
   /// Multiplies the two quantities [o1] and [o2], composing an `o1.o2` unit
   /// and returning the canonicalized product [Pair]. Wraps any failure in a
@@ -406,7 +428,7 @@ class UcumService {
   Pair multiply(Pair o1, Pair o2) {
     try {
       final resultValue = o1.value.multiply(o2.value);
-      final resultCode = '${o1.unit}.${o2.unit}';
+      final resultCode = '${_operand(o1.unit)}.${_operand(o2.unit)}';
       final result = Pair(value: resultValue, unit: resultCode);
       return getCanonicalForm(result);
     } catch (e) {

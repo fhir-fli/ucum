@@ -1,3 +1,12 @@
+## 0.10.1
+
+- New `UcumService.isSpecialUnit(unit)`: whether a unit is, or is built
+  from, a UCUM special unit (non-ratio scale, UCUM §21: `Cel`, `[degF]`,
+  `[pH]`, `B`, `Np`, ...). The FHIRPath (Math) and CQL (Add) specifications
+  refuse arithmetic on such quantities; the engines use this to do so. The
+  one table unit that does not parse, `[m/s2/Hz^(1/2)]`, throws, as it does
+  in Ucum-java 1.0.12.
+
 ## 0.10.0
 
 Port of Ucum-java 1.0.11 and 1.0.12 (both released late 2026). Breaking:

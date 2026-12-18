@@ -210,6 +210,46 @@ class UcumService {
     return FormalStructureComposer().compose(term);
   }
 
+  /// Whether [unit] uses a special unit: one on a non-ratio scale, such as
+  /// `Cel`, `[degF]` or `[pH]`, converted by a function rather than a factor
+  /// (UCUM §21 ■1, §23 ■1: marked in the tables, here `isSpecial`). A unit
+  /// defined in terms of a special unit counts too. The FHIRPath and CQL
+  /// specifications refuse arithmetic on such quantities (FHIRPath, Math:
+  /// "Attempting to operate on quantities with invalid or "special" units
+  /// will result in empty"; CQL reference, Add: "... will result in a
+  /// null"), and engines use this to decide it. The empty unit is not
+  /// special. Throws [UcumException] if [unit] does not parse.
+  bool isSpecialUnit(String unit) {
+    if (Utilities.noString(unit)) {
+      return false;
+    }
+    return _termHasSpecial(ExpressionParser(model).parse(unit), <String>{});
+  }
+
+  bool _termHasSpecial(Term? term, Set<String> seen) {
+    for (var t = term; t != null; t = t.term) {
+      final comp = t.comp;
+      if (comp is Term && _termHasSpecial(comp, seen)) {
+        return true;
+      }
+      if (comp is Symbol) {
+        final unit = comp.unit;
+        if (unit is DefinedUnit) {
+          if (unit.isSpecial ?? false) {
+            return true;
+          }
+          final def = unit.value.unit;
+          if (def != null && def.isNotEmpty && seen.add(unit.code)) {
+            if (_termHasSpecial(ExpressionParser(model).parse(def), seen)) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   /// Returns the canonical (base-unit) string form of [unit], e.g. 'mg/dL'
   /// becomes 'g/L'-equivalent base units. Throws [UcumException] if [unit]
   /// cannot be parsed or converted.
